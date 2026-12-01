@@ -39,6 +39,10 @@ permissions:
 
 jobs:
   drift:
+    # Only here. A repo created from this template carries a copy of this file,
+    # and there the org-wide audit fails on other repos' drift, every night
+    # (neumark/indie-words#1).
+    if: github.repository == 'immediately-run/new-project-template'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
