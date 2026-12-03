@@ -241,7 +241,16 @@ if (isMain && process.argv.includes('--check-pin')) {
     process.exit(1);
   }
   console.log(`✓ ${reason}`);
+  process.exit(0);
+}
 
+// The parity guard (R3-1317): is the pinned CLI built on the transpiler the
+// sandbox runs? Its own flag and its own workflow step, LAST: it goes red when
+// ANOTHER repo (the sandbox) moves, and a red step skips the steps after it, so
+// running it inside --check-pin would silence the fleet drift audit for as long
+// as parity is red (review r1 on #34).
+if (isMain && process.argv.includes('--check-parity')) {
+  const pinned = process.env.DRIFT_PIN_OVERRIDE ?? pinnedCliVersion(readFileSync(JOB, 'utf8'));
   // The pin is served; is it the transpiler the sandbox runs? (R3-1317.) The
   // sandbox pin is read from GitHub, not a sibling checkout: CI has no siblings.
   // DRIFT_SANDBOX_TRANSPILER_OVERRIDE is the fault injection, as above.

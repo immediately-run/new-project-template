@@ -61,9 +61,7 @@ jobs:
       # not have turns a working zip into no zip at all, in every repo calling it. This template's own cache run
       # was red for four days for exactly that reason (R3-623), and the only
       # thing that surfaced it was a failed zip run in one repo.
-      - name: Assert the pinned CLI version is published, and builds with the sandbox's transpiler
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Assert the pinned CLI version is published
         run: node scripts/check-workflow-drift.mjs --check-pin
 
       - name: Compare every org repo's cache.yml
@@ -76,3 +74,14 @@ jobs:
       # gh, over the frozen eviction-case listing (CI has no sibling checkouts).
       - name: Self-test the kept-zip-refs keep-set (R3-897)
         run: node scripts/check-kept-zip-refs.mjs --self-test
+
+      # R3-1317: the pinned CLI must be built on the transpiler the sandbox pins,
+      # or every zip's artifacts carry a toolchain stamp the sandbox ignores and
+      # every app transpiles live (PRETRANSPILED_ARTIFACTS_SPEC §4.4). It reads
+      # immediately-run/sandbox's package.json through the API, hence GH_TOKEN.
+      # LAST on purpose: it goes red when the sandbox moves, and a red step skips
+      # every step after it.
+      - name: Assert the pinned CLI builds with the sandbox's transpiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-workflow-drift.mjs --check-parity
