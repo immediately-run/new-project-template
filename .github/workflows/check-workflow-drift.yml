@@ -73,15 +73,19 @@ jobs:
       # fenced inline block, extracted from the workflow itself) against a fake
       # gh, over the frozen eviction-case listing (CI has no sibling checkouts).
       - name: Self-test the kept-zip-refs keep-set (R3-897)
+        if: ${{ !cancelled() }}
         run: node scripts/check-kept-zip-refs.mjs --self-test
 
       # R3-1317: the pinned CLI must be built on the transpiler the sandbox pins,
       # or every zip's artifacts carry a toolchain stamp the sandbox ignores and
       # every app transpiles live (PRETRANSPILED_ARTIFACTS_SPEC §4.4). It reads
       # immediately-run/sandbox's package.json through the API, hence GH_TOKEN.
-      # LAST on purpose: it goes red when the sandbox moves, and a red step skips
-      # every step after it.
+      # It and the keep-set self-test run whatever the steps before them
+      # concluded (`!cancelled()`): the compare step is red until every repo
+      # carries the stub, and a plain step after a red one is skipped. Last, so
+      # its own red skips nothing.
       - name: Assert the pinned CLI builds with the sandbox's transpiler
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-workflow-drift.mjs --check-parity
