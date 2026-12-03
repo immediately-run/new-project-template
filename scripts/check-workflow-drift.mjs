@@ -73,6 +73,55 @@ export function judgePin(version, view) {
   return { ok: true, reason: `npm serves @immediately-run/cli@${version}` };
 }
 
+/**
+ * Does the pinned CLI build zips the deployed sandbox will accept? PURE — both
+ * reads are injected (R3-1317).
+ *
+ * WHY. A zip's pre-transpiled artifacts carry the toolchain stamp of the
+ * transpiler the CLI was built with, and the sandbox ignores the whole artifact
+ * index when that stamp is not its own (PRETRANSPILED_ARTIFACTS_SPEC §4.4). The
+ * ignore is correct and logged nowhere: the app still works, it just transpiles
+ * live on every cold load. That is how the fleet ran on cli@0.9.1 (transpiler
+ * 0.9.0) for a month after the sandbox moved to 0.9.1. So the CLI pin is part of
+ * the parity contract, and it is checked against the sandbox's own pin.
+ *
+ * `cliTranspiler(version)` returns the `@immediately-run/transpiler` version
+ * that CLI release depends on; `sandboxTranspiler()` returns the version
+ * `immediately-run/sandbox`'s `package.json` on `main` pins. Either may throw.
+ * A read that fails, or a range on either side, is NOT a pass: parity that
+ * cannot be determined is how the last mismatch went unseen.
+ */
+export function judgeTranspilerParity(cliVersion, { cliTranspiler, sandboxTranspiler }) {
+  const exact = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
+  let cli;
+  let sandbox;
+  try {
+    cli = cliTranspiler(cliVersion);
+  } catch (err) {
+    return { ok: false, reason: `cannot read which @immediately-run/transpiler @immediately-run/cli@${cliVersion} depends on: ${err.message}` };
+  }
+  try {
+    sandbox = sandboxTranspiler();
+  } catch (err) {
+    return { ok: false, reason: `cannot read the @immediately-run/transpiler pin in immediately-run/sandbox package.json on main: ${err.message}` };
+  }
+  if (!cli || !exact.test(cli)) {
+    return { ok: false, reason: `@immediately-run/cli@${cliVersion} depends on @immediately-run/transpiler ${JSON.stringify(cli ?? null)}, not an exact version` };
+  }
+  if (!sandbox || !exact.test(sandbox)) {
+    return { ok: false, reason: `immediately-run/sandbox pins @immediately-run/transpiler ${JSON.stringify(sandbox ?? null)}, not an exact version` };
+  }
+  if (cli !== sandbox) {
+    return {
+      ok: false,
+      reason: `@immediately-run/cli@${cliVersion} builds with @immediately-run/transpiler ${cli}, but immediately-run/sandbox main pins ${sandbox}. ` +
+        'Every zip it builds carries a toolchain stamp the sandbox ignores, so every app transpiles live (PRETRANSPILED_ARTIFACTS_SPEC §4.4). ' +
+        `Pin a CLI release that depends on transpiler ${sandbox} in ${JOB}.`,
+    };
+  }
+  return { ok: true, reason: `@immediately-run/cli@${cliVersion} and immediately-run/sandbox both use @immediately-run/transpiler ${cli}` };
+}
+
 function fetchWorkflow(repo) {
   try {
     const b64 = gh('api', `repos/${OWNER}/${repo}/contents/${WORKFLOW}`, '--jq', '.content');
@@ -138,6 +187,20 @@ if (isMain && process.argv.includes('--self-test')) {
   ok('the failure names the version', judgePin('0.0.0-not-real', () => '').reason.includes('0.0.0-not-real'));
   ok('an unreachable registry fails, it does not pass', judgePin('0.8.2', () => { throw new Error('ENOTFOUND'); }).ok === false);
   n += 6;
+  // The transpiler parity guard (R3-1317): both reads stubbed, so the match,
+  // the mismatch and an unreachable sandbox are all exercised.
+  const parity = (cli, sandbox) => judgeTranspilerParity('0.20.0', {
+    cliTranspiler: () => { if (cli instanceof Error) throw cli; return cli; },
+    sandboxTranspiler: () => { if (sandbox instanceof Error) throw sandbox; return sandbox; },
+  });
+  ok('a CLI whose transpiler matches the sandbox\'s passes', parity('0.13.0', '0.13.0').ok === true);
+  const mismatch = parity('0.9.0', '0.13.0');
+  ok('a mismatch fails and names both versions', mismatch.ok === false && mismatch.reason.includes('0.9.0') && mismatch.reason.includes('0.13.0'));
+  ok('an unreachable sandbox read fails, it does not pass', parity('0.13.0', new Error('HTTP 503')).ok === false);
+  ok('an unreadable CLI dependency fails, it does not pass', parity(new Error('E404'), '0.13.0').ok === false);
+  ok('a range on either side fails', parity('^0.13.0', '0.13.0').ok === false && parity('0.13.0', '~0.13.0').ok === false);
+  ok('a CLI with no transpiler dependency fails', parity(undefined, '0.13.0').ok === false);
+  n += 6;
   console.log(`self-test: PASS (${n}/${n})`);
   process.exit(0);
 }
@@ -178,6 +241,26 @@ if (isMain && process.argv.includes('--check-pin')) {
     process.exit(1);
   }
   console.log(`✓ ${reason}`);
+
+  // The pin is served; is it the transpiler the sandbox runs? (R3-1317.) The
+  // sandbox pin is read from GitHub, not a sibling checkout: CI has no siblings.
+  // DRIFT_SANDBOX_TRANSPILER_OVERRIDE is the fault injection, as above.
+  const cliTranspiler = (v) => {
+    const deps = JSON.parse(execFileSync('npm', ['view', `@immediately-run/cli@${v}`, 'dependencies', '--json'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || '{}');
+    return deps['@immediately-run/transpiler'];
+  };
+  const sandboxTranspiler = () => {
+    if (process.env.DRIFT_SANDBOX_TRANSPILER_OVERRIDE) return process.env.DRIFT_SANDBOX_TRANSPILER_OVERRIDE;
+    const pkg = JSON.parse(gh('api', 'repos/immediately-run/sandbox/contents/package.json', '-H', 'Accept: application/vnd.github.raw'));
+    return pkg.dependencies?.['@immediately-run/transpiler'] ?? pkg.devDependencies?.['@immediately-run/transpiler'];
+  };
+  const parity = judgeTranspilerParity(pinned, { cliTranspiler, sandboxTranspiler });
+  if (!parity.ok) {
+    console.error(`::error::${JOB} pins a CLI the sandbox's toolchain stamp will refuse — ${parity.reason}`);
+    process.exit(1);
+  }
+  console.log(`✓ ${parity.reason}`);
   process.exit(0);
 }
 
