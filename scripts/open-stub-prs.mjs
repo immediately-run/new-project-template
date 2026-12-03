@@ -150,6 +150,10 @@ export function migrateRepo(full, { api, revisions, dryRun = false }) {
 
     const owner = full.split('/')[0];
     const open = api('GET', `repos/${full}/pulls?head=${encodeURIComponent(`${owner}:${BRANCH}`)}&state=open`);
+    // A re-run must not force-push a fresh commit onto a branch that already
+    // carries the files: that re-triggers CI and stales the review on every
+    // open PR (review r1 on #33). Compare first; write only on a difference.
+    if (open.length && branchCarries(full, verdict.files, api)) return { line: `current ${open[0].html_url}`, skipped: false };
     if (dryRun) return { line: open.length ? `would update ${open[0].html_url}` : 'would open', skipped: false };
 
     // One commit on the default branch's head, carrying every file.
@@ -178,6 +182,57 @@ export function migrateRepo(full, { api, revisions, dryRun = false }) {
   }
 }
 
+/** Whether branch BRANCH already holds exactly `files`. A file it lacks is a difference. */
+export function branchCarries(full, files, api) {
+  for (const [path, content] of Object.entries(files)) {
+    let file;
+    try {
+      file = api('GET', `repos/${full}/contents/${path}?ref=${BRANCH}`);
+    } catch (err) {
+      if (err.status === 404) return false;
+      throw err;
+    }
+    if (Buffer.from(file.content, 'base64').toString('utf8') !== content) return false;
+  }
+  return true;
+}
+
+/**
+ * Which listed repos are in the fleet: those carrying cache.yml. A read that
+ * fails for any reason but 404 keeps the repo in, so `migrateRepo` reports it as
+ * `skipped HTTP <n>` and the run goes on; one repo's 403 or 5xx must never abort
+ * the whole run (review r1 on #33).
+ */
+export function fleetOf(repos, api) {
+  return repos.filter((full) => {
+    try {
+      api('GET', `repos/${full}/contents/${WORKFLOW}`);
+      return true;
+    } catch (err) {
+      return err.status !== 404;
+    }
+  });
+}
+
+/** `--repos a,owner/b` and `--dry-run`. `repos` is null when the listing should be used. */
+export function parseArgs(argv, owner = OWNER) {
+  const at = argv.indexOf('--repos');
+  let repos = null;
+  if (at >= 0) {
+    const value = argv[at + 1];
+    if (!value || value.startsWith('--')) throw new Error('--repos needs a comma-separated list of repos');
+    repos = value.split(',').map((s) => s.trim()).filter(Boolean).map((r) => (r.includes('/') ? r : `${owner}/${r}`));
+    if (repos.length === 0) throw new Error('--repos needs at least one repo');
+  }
+  return { repos, dryRun: argv.includes('--dry-run') };
+}
+
+/** The HTTP status in a `gh api` failure's output (`gh: Not Found (HTTP 404)`), or undefined. */
+export function statusOf(output) {
+  const m = /\(HTTP (\d{3})\)|HTTP (\d{3})/.exec(output ?? '');
+  return m ? Number(m[1] ?? m[2]) : undefined;
+}
+
 /** Run over many repos; one failure never stops the rest. Returns the exit code. */
 export function run(repos, deps, print = console.log) {
   let skipped = 0;
@@ -200,8 +255,7 @@ export function ghApi(method, path, body) {
   } catch (err) {
     const msg = `${err.stderr ?? ''}${err.stdout ?? ''}`;
     const e = new Error(msg.trim().split('\n')[0] || err.message);
-    const m = /HTTP (\d{3})/.exec(msg);
-    if (m) e.status = Number(m[1]);
+    e.status = statusOf(msg);
     throw e;
   }
 }
@@ -216,14 +270,8 @@ export function templateRevisions(git = (...a) => execFileSync('git', a, { encod
 
 const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 if (isMain) {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf('--repos');
-  const repos = at >= 0
-    ? (argv[at + 1] ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((r) => (r.includes('/') ? r : `${OWNER}/${r}`))
-    : listRepos().map((r) => `${OWNER}/${r}`);
+  const { repos, dryRun } = parseArgs(process.argv.slice(2));
   // The listing has every public repo; a repo with no cache.yml is not in the fleet.
-  const fleet = at >= 0 ? repos : repos.filter((full) => {
-    try { ghApi('GET', `repos/${full}/contents/${WORKFLOW}`); return true; } catch (err) { if (err.status === 404) return false; throw err; }
-  });
-  process.exit(run(fleet, { api: ghApi, revisions: templateRevisions(), dryRun: argv.includes('--dry-run') }));
+  const fleet = repos ?? fleetOf(listRepos().map((r) => `${OWNER}/${r}`), ghApi);
+  process.exit(run(fleet, { api: ghApi, revisions: templateRevisions(), dryRun }));
 }

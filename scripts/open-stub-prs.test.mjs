@@ -9,7 +9,7 @@
 // by-value copies carried on 2026-12-03. Both under scripts/__fixtures__/.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { classify, migrateRepo, run, shapeOf, LANDING_PATH, WORKFLOW, BRANCH } from './open-stub-prs.mjs';
+import { classify, migrateRepo, run, shapeOf, fleetOf, parseArgs, statusOf, templateRevisions, LANDING_PATH, WORKFLOW, BRANCH } from './open-stub-prs.mjs';
 import { parseStub, renderStub } from './zip-cache-stub.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), 'utf8');
@@ -34,6 +34,11 @@ function fakeGitHub(repos) {
     if (r.status) throw err(r.status);
     const rest = path.slice(`repos/${full}`.length);
     if (method === 'GET' && rest === '') return { default_branch: r.defaultBranch ?? 'main', archived: false };
+    if (method === 'GET' && rest.startsWith('/contents/') && rest.endsWith(`?ref=${BRANCH}`)) {
+      const path = rest.slice('/contents/'.length, -`?ref=${BRANCH}`.length);
+      if (!r.branchFiles || !(path in r.branchFiles)) throw err(404);
+      return { content: Buffer.from(r.branchFiles[path]).toString('base64') };
+    }
     if (method === 'GET' && rest.startsWith(`/contents/${WORKFLOW}`)) {
       if (r.cache === null) throw err(404);
       return { content: Buffer.from(r.cache).toString('base64') };
@@ -112,6 +117,42 @@ export function runOpenStubCases(ok) {
     ['a repo with no cache.yml is skipped, not migrated', () => {
       const { api } = fakeGitHub({ 'o/none': { cache: null } });
       return migrateRepo('o/none', { api, revisions: REVISIONS }).line === `skipped no ${WORKFLOW}`;
+    }],
+    ['a re-run over a PR branch that already carries the stub writes nothing', () => {
+      const { api, calls } = fakeGitHub({ 'o/done': { cache: GROVE, openPr: 'https://github.com/o/done/pull/3', branchExists: true, branchFiles: { [WORKFLOW]: renderStub() } } });
+      return migrateRepo('o/done', { api, revisions: REVISIONS }).line === 'current https://github.com/o/done/pull/3' && writes(calls).length === 0;
+    }],
+    ['a PR branch carrying an older stub is updated', () => {
+      const { api, calls } = fakeGitHub({ 'o/stale': { cache: GROVE, openPr: 'https://github.com/o/stale/pull/4', branchExists: true, branchFiles: { [WORKFLOW]: renderStub({ branches: ['master'] }) } } });
+      return migrateRepo('o/stale', { api, revisions: REVISIONS }).line.startsWith('updated ') && calls.some((c) => c.method === 'PATCH');
+    }],
+    ['the listing keeps a repo whose cache.yml read fails with 403 or 503, and drops only a 404', () => {
+      const { api } = fakeGitHub({ 'o/has': { cache: GROVE }, 'o/none': { cache: null }, 'o/denied': { status: 403 }, 'o/down': { status: 503 } });
+      return JSON.stringify(fleetOf(['o/has', 'o/none', 'o/denied', 'o/down'], api)) === '["o/has","o/denied","o/down"]';
+    }],
+    ['statusOf reads gh api\'s real failure line, and nothing from a message without one', () =>
+      statusOf('gh: Not Found (HTTP 404)') === 404 && statusOf('gh: Resource not accessible by integration (HTTP 403)\n{"message":"x"}') === 403
+      && statusOf('error connecting to api.github.com') === undefined && statusOf(undefined) === undefined],
+    ['parseArgs: bare names take the owner, owner/repo is kept, --dry-run is read', () => {
+      const a = parseArgs(['--dry-run', '--repos', 'todo, neumark/peterneumark-com'], 'immediately-run');
+      return a.dryRun === true && JSON.stringify(a.repos) === '["immediately-run/todo","neumark/peterneumark-com"]' && parseArgs([]).repos === null;
+    }],
+    ['parseArgs refuses --repos with no list', () => {
+      const throws = (argv) => { try { parseArgs(argv); return false; } catch { return true; } };
+      return throws(['--repos']) && throws(['--repos', '--dry-run']) && throws(['--repos', ',']);
+    }],
+    ['templateRevisions reads every revision newest first, and refuses a shallow history', () => {
+      const texts = { a1: 'newest', b2: 'older' };
+      const git = (cmd, ...rest) => (cmd === 'log' ? 'a1\nb2\n' : texts[rest[0].split(':')[0]]);
+      const shallow = (cmd) => (cmd === 'log' ? 'a1\n' : 'only');
+      let refused = false;
+      try { templateRevisions(shallow); } catch (e) { refused = /unshallow/.test(e.message); }
+      return JSON.stringify(templateRevisions(git)) === '["newest","older"]' && refused;
+    }],
+    ['templateRevisions over this checkout\'s real history includes the 8bf4da0 revision the fixture is', () => {
+      let revs;
+      try { revs = templateRevisions(); } catch { return true; } // a shallow CI checkout: the fake-git case above covers the refusal
+      return revs.includes(TEMPLATE_8BF4DA0);
     }],
   ];
   for (const [name, fn] of cases) ok(name, fn());
