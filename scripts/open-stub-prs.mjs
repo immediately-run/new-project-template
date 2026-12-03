@@ -27,7 +27,7 @@
 //   node scripts/open-stub-prs.mjs --dry-run
 //   node scripts/open-stub-prs.mjs --repos todo,neumark/peterneumark-com
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseStub, renderStub } from './zip-cache-stub.mjs';
 import { listRepos } from './check-workflow-drift.mjs';
 
@@ -216,6 +216,13 @@ export function fleetOf(repos, api) {
 
 /** `--repos a,owner/b` and `--dry-run`. `repos` is null when the listing should be used. */
 export function parseArgs(argv, owner = OWNER) {
+  // Strict: a misspelt `--dryrun` or a `--repos=x` must never fall through to a
+  // real write over the whole fleet (review r2 on #33).
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--dry-run') continue;
+    if (argv[i] === '--repos') { i += 1; continue; }
+    throw new Error(`unknown argument ${JSON.stringify(argv[i])} — usage: open-stub-prs.mjs [--repos a,owner/b] [--dry-run]`);
+  }
   const at = argv.indexOf('--repos');
   let repos = null;
   if (at >= 0) {
@@ -262,7 +269,10 @@ export function ghApi(method, path, body) {
 
 /** This checkout's own historical cache.yml texts, newest first. Needs history:
  *  a shallow clone has one revision, which would skip every old copy. */
-export function templateRevisions(git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })) {
+// git runs in this script's own repo, whatever the caller's cwd: from inside
+// another repo it would read THAT repo's history as the template's (review r2).
+const TEMPLATE_ROOT = fileURLToPath(new URL('..', import.meta.url));
+export function templateRevisions(git = (...a) => execFileSync('git', a, { cwd: TEMPLATE_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })) {
   const shas = git('log', '--format=%H', 'HEAD', '--', WORKFLOW).split('\n').filter(Boolean);
   if (shas.length < 2) throw new Error(`only ${shas.length} revision(s) of ${WORKFLOW} in this checkout — run \`git fetch --unshallow\``);
   return shas.map((sha) => git('show', `${sha}:${WORKFLOW}`));

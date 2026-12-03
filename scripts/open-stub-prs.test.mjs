@@ -137,9 +137,10 @@ export function runOpenStubCases(ok) {
       const a = parseArgs(['--dry-run', '--repos', 'todo, neumark/peterneumark-com'], 'immediately-run');
       return a.dryRun === true && JSON.stringify(a.repos) === '["immediately-run/todo","neumark/peterneumark-com"]' && parseArgs([]).repos === null;
     }],
-    ['parseArgs refuses --repos with no list', () => {
+    ['parseArgs refuses --repos with no list, and any argument it does not know', () => {
       const throws = (argv) => { try { parseArgs(argv); return false; } catch { return true; } };
-      return throws(['--repos']) && throws(['--repos', '--dry-run']) && throws(['--repos', ',']);
+      return throws(['--repos']) && throws(['--repos', '--dry-run']) && throws(['--repos', ','])
+        && throws(['--repos=todo']) && throws(['--dryrun', '--repos', 'todo']) && throws(['todo']);
     }],
     ['templateRevisions reads every revision newest first, and refuses a shallow history', () => {
       const texts = { a1: 'newest', b2: 'older' };
@@ -151,7 +152,9 @@ export function runOpenStubCases(ok) {
     }],
     ['templateRevisions over this checkout\'s real history includes the 8bf4da0 revision the fixture is', () => {
       let revs;
-      try { revs = templateRevisions(); } catch { return true; } // a shallow CI checkout: the fake-git case above covers the refusal
+      // CI checks out with fetch-depth: 0 for this case; only a shallow clone's own
+      // refusal is tolerated (a local --depth clone), never any other error.
+      try { revs = templateRevisions(); } catch (e) { return /unshallow/.test(e.message); }
       return revs.includes(TEMPLATE_8BF4DA0);
     }],
   ];
