@@ -35,6 +35,13 @@
 # zip is 3.0 MB compressed / 19 MB decompressed. That is the realistic upper end for an app
 # of this shape, and it is an order of magnitude inside both caps.
 #
+# Since cli 0.21.0 (R3-1439) the zip also carries the app's pinned `@immediately-run/sdk`
+# under `.immediately.run/selfhost/`: its bytes as one bundle plus their compile at the
+# mounted path (PRETRANSPILED_ARTIFACTS_SPEC §4.5), fetched by the runner from
+# immediately-run.github.io/immediately-run-sdk. That adds roughly 2-3 MB decompressed
+# (well under 1 MB compressed), excluded from the measurement above. The fetch fails open: no
+# SDK copy, a green run, and a `::warning::` from the build step below.
+#
 # Note it is LARGER than a CDN-sourced bundle, deliberately: the CDN evaluates NODE_ENV and
 # keeps one branch, while a static build cannot know which the runtime will take, so both
 # are carried. Over-inclusion costs bytes; under-inclusion costs a blocking third-party
@@ -338,7 +345,13 @@ jobs:
               --ref "$ref" \
               --default-branch "${{ github.event.repository.default_branch }}" \
               --bundle-packages \
-              --out "_site/cached_repositories/$ref.zip"
+              --out "_site/cached_repositories/$ref.zip" 2>&1 | tee "$RUNNER_TEMP/cache-zip.log"
+            # The self-hosted SDK copy (PRETRANSPILED_ARTIFACTS_SPEC §4.5) fails OPEN: a fetch
+            # failure ships the zip without it and the run stays green. Say so on the run, so
+            # a green run is not read as "the zip carries the SDK" (R3-1441 review).
+            if grep -q 'selfhost: .*fetch failed' "$RUNNER_TEMP/cache-zip.log"; then
+              echo "::warning::$ref.zip ships WITHOUT the self-hosted SDK: $(grep -o 'selfhost: .*' "$RUNNER_TEMP/cache-zip.log"). The app boots, but fetches and compiles the SDK live; re-run this workflow once the SDK origin answers."
+            fi
           done
 
       # A friendly landing page so the Pages root isn't a bare 404. A repo with its
