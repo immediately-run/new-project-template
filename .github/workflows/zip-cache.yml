@@ -326,6 +326,11 @@ jobs:
 
       - name: Build cache zip
         run: |
+          # The step runs under GitHub's default `bash -e` (no pipefail), and the loop
+          # below pipes cache-zip into `tee`: without this, a failed cache-zip would leave
+          # the step green and Pages would publish the site WITHOUT that zip (R3-1441
+          # review 2-r2-0; "Publish site files" sets it for the same reason).
+          set -o pipefail
           # R3-897: `cache-zip` archives the tracked tree at HEAD and the workflow's
           # checkout is depth-1 — so building a KEPT (older) ref's zip requires the
           # full history (fetch-depth: 0 above) and a `git checkout` of the ref, or
