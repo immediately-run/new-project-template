@@ -29,6 +29,7 @@ on:
       - 'scripts/zip-cache-stub.mjs'
       - 'scripts/zip-cache-stub.test.mjs'
       - 'scripts/site-files.test.mjs'
+      - 'scripts/build-cache-zip.test.mjs'
       - 'scripts/check-workflow-drift.mjs'
       - 'scripts/check-kept-zip-refs.mjs'
       - 'scripts/open-stub-prs.mjs'
