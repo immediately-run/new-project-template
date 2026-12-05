@@ -21,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 import { parseStub, renderStub, SHARED_JOB } from './zip-cache-stub.mjs';
 import { runStubCases } from './zip-cache-stub.test.mjs';
 import { runSiteFilesCases } from './site-files.test.mjs';
+import { runBuildCacheZipCases } from './build-cache-zip.test.mjs';
 import { runOpenStubCases } from './open-stub-prs.test.mjs';
 
 const OWNER = process.env.DRIFT_OWNER ?? 'immediately-run';
@@ -161,6 +162,9 @@ const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 if (isMain && process.argv.includes('--self-test')) {
   const ok = (name, cond) => { if (!cond) { console.error(`✗ self-test: ${name}`); process.exit(1); } console.log(`  ✓ ${name}`); };
   let n = runStubCases(ok);
+  // The build step, run for real against a stub npx: a failing cache-zip fails it, and a
+  // zip without the self-hosted SDK is flagged (R3-1441).
+  n += runBuildCacheZipCases(ok);
   // The site-files step, run for real against a scratch repo (its own file says why).
   n += runSiteFilesCases(ok);
   // The fleet migration (R3-1333), against a fake `gh api` and grove's real old copy.
