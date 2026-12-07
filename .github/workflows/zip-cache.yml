@@ -3,8 +3,12 @@
 # `@main` — rendered by `scripts/zip-cache-stub.mjs`, never hand-edited — so a
 # change merged here reaches every repo on its next run. Because of that reach,
 # this repo's `main` carries the `protect-main` ruleset (R3-1335, in force since
-# 2026-12-07): no direct push, force push or deletion, and a change to `.github/`
-# or `scripts/` merges only with the code owner's review (.github/CODEOWNERS).
+# 2026-12-07): no direct push, force push or deletion, for admins too. A PR that
+# changes `.github/` or `scripts/` needs the code owner's review (.github/CODEOWNERS)
+# when someone else opens it, the worker identity included. Its limits (spec §4):
+# a PR the code owner opens, which includes any session holding the owner's token,
+# needs no review, an admin can merge through the ruleset's pull-request bypass,
+# and an approval survives later pushes to the PR.
 #
 # Inside a called workflow the `github` context is the CALLER's: `github.repository_owner`,
 # `github.event.repository.name`, `github.ref_name` and `github.sha` name the repo being
