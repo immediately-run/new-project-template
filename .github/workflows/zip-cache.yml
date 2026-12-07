@@ -2,8 +2,9 @@
 # Every repo's `.github/workflows/cache.yml` is a stub that calls this file at
 # `@main` — rendered by `scripts/zip-cache-stub.mjs`, never hand-edited — so a
 # change merged here reaches every repo on its next run. Because of that reach,
-# this repo's `main` is to carry a ruleset (R3-1335) before any repo but this one
-# calls the job; until it is in force, nothing else should call `@main`.
+# this repo's `main` carries the `protect-main` ruleset (R3-1335, in force since
+# 2026-12-07): no direct push, force push or deletion, and a change to `.github/`
+# or `scripts/` merges only with the code owner's review (.github/CODEOWNERS).
 #
 # Inside a called workflow the `github` context is the CALLER's: `github.repository_owner`,
 # `github.event.repository.name`, `github.ref_name` and `github.sha` name the repo being
