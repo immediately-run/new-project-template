@@ -3,7 +3,9 @@
 # silently running a 41-minor-stale SDK), so staleness has to be caught here.
 #
 # Weekly: fetch the latest published @immediately-run/sdk from npm and fail with
-# instructions when the pin is behind. Bump the pin in the same PR as app
+# instructions when the pin is behind. A failed scheduled run reaches nobody (the
+# pin sat 27 minors behind for weeks while this job failed every Monday), so a
+# stale pin also opens, or comments on, one tracking issue. Bump the pin in the same PR as app
 # changes that need the new API (the release notes live at
 # https://immediately-run.github.io/immediately-run-sdk/).
 name: SDK pin freshness
@@ -11,6 +13,10 @@ on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   check:
@@ -25,4 +31,19 @@ jobs:
           if [ "$PINNED" != "$LATEST" ]; then
             echo "::error::The pinned SDK ($PINNED) is behind npm latest ($LATEST). Bump the EXACT pin in package.json (a ^ range resolves to its floor on the platform — never use a range)."
             exit 1
+          fi
+      - name: Open or update the tracking issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "SDK pin is behind npm latest"
+        run: |
+          PINNED=$(node -p "require('./package.json').dependencies['@immediately-run/sdk']")
+          LATEST=$(npm view @immediately-run/sdk version)
+          BODY="The template pins @immediately-run/sdk $PINNED; npm latest is $LATEST. Bump the exact pin in package.json and regenerate package-lock.json. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          NUM=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
           fi
