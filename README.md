@@ -50,6 +50,10 @@ GitHub even when the app was loaded from the zip.
 
 ### Enable the cache (one-time)
 
+> **Make the repo public.** GitHub's *Create a new repository* form (including
+> *Use this template*) defaults to **Private**. A private repo gets no Pages and,
+> on the Free plan, cannot read the org secrets, so the cache never publishes.
+
 For a repo in your **own** GitHub account or org, there's a single one-time step:
 
 1. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
@@ -109,21 +113,22 @@ the **Cache for immediately.run** workflow from the Actions tab.)
 
 ### Always run the newest commit
 
-By default the cached version is served even if it's a few minutes behind
-`main`. If your app must always reflect the very latest commit, add this to
-`package.json`:
+By default (`"optimistic"`) the cached version boots at once and immediately.run
+checks in the background whether it is behind `main`, offering a refresh if it is.
+If your app must always run the very latest commit, set the policy to `"strict"`
+in `package.json`:
 
 ```jsonc
 {
   "immediately.run": {
-    "requireLatest": true
+    "requireLatest": "strict"
   }
 }
 ```
 
-immediately.run still boots instantly from the cache, then checks in the
-background (one API request) whether the cache is current and, if not, reloads
-from GitHub.
+`requireLatest` is a string, not a boolean: `"stale_ok"` always serves the cache,
+`"optimistic"` is the default described above, and `"strict"` holds the launch
+until the newest commit is confirmed, at the cost of one freshness check per launch.
 
 ## How it's organized
 

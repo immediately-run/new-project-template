@@ -1,0 +1,37 @@
+# Lints and builds the template on every pull request (IR-170). Baton holds a ticket
+# until each of its pull requests reports CI, so without this one they wait for good.
+
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # Only here. A repo created from this template carries a copy of this file, and
+    # whether its pull requests run CI is for its owner to choose.
+    if: github.repository == 'immediately-run/new-project-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npm run build
