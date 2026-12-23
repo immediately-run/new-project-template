@@ -89,6 +89,28 @@ gh workflow run cache.yml
 (Or in the browser: **Settings → Pages → Source: GitHub Actions**, then re-run
 the **Cache for immediately.run** workflow from the Actions tab.)
 
+### Troubleshooting: the app loads slowly / "via GitHub API"
+
+1. **Check that the zip is published.** Replace `<owner>` and `<repo>` with
+   your current GitHub owner and repository name:
+
+   ```bash
+   curl -sI https://<owner>.github.io/<repo>/cached_repositories/main.zip
+   ```
+
+   Expect `200` and a zip-family `Content-Type`: `application/zip`,
+   `application/x-zip-compressed`, or `application/octet-stream`. These headers
+   confirm the zip is served, not that immediately.run accepted it.
+2. **Have you renamed the repo?** The cached zip's manifest still names the
+   old repo. immediately.run refuses that zip and falls back to the GitHub API
+   on every load until the cache is rebuilt. From your repo checkout, run
+   `gh workflow run cache.yml` (or push any commit to `main`) to publish a zip
+   with the new name.
+3. **Check for a failed cache run.** In your GitHub repo, open
+   **Actions → Cache for immediately.run → latest run** and inspect the failed
+   step. If Pages wasn't enabled, follow the Pages troubleshooting steps
+   above, then re-run the workflow.
+
 ### Always run the newest commit
 
 By default (`"optimistic"`) the cached version boots at once and immediately.run
