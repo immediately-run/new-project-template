@@ -2,7 +2,7 @@
 // Two properties the step must keep now that it tees cache-zip's output: a failing
 // cache-zip still fails the step (it runs under GitHub's default `bash -e`, without
 // pipefail unless the script sets it), and a zip that ships without the self-hosted SDK
-// is flagged on the run with a ::warning::.
+// or a pinned npm package is flagged on the run with a ::warning::.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,12 +59,20 @@ export function runBuildCacheZipCases(ok) {
     ),
   );
 
+  const missing = runStep("  · not carried as npm's own bytes, so fetched at boot: react@19.3.1 (HTTP 503)", 0);
+  ok(
+    'a missing npm copy warns for each built ref and keeps the step green',
+    missing.status === 0 && ['main', 'abc123'].every((ref) =>
+      missing.stdout.includes(`::warning::${ref}.zip is missing pinned npm packages`)),
+  );
+
   const quiet = [
+    "  bundled pkgs:  6 carried as npm's own bytes, 2323.5 KB",
     '  selfhost:      @immediately-run/sdk@0.93.0 — 119 files, 117 compiled',
     '  selfhost:      none (no concrete @immediately-run/sdk declaration)',
   ].map((line) => runStep(line, 0));
   ok('a zip that carries the SDK, or an app pinning none, raises no warning', quiet.every((r) => r.status === 0 && !/::warning::/.test(r.stdout)));
-  return 4;
+  return 5;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

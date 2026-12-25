@@ -35,7 +35,7 @@
 #
 # --bundle-packages was opt-in because "a default-on bundle could bloat the zip past the
 # host size cap". The caps are 50 MB on the response body and 250 MB decompressed
-# (ZIP_CACHE_AUTOMATION_SPEC §8). Measured on landing-page with every package sourced from
+# (ZIP_CACHE_AUTOMATION_SPEC §5.1). Measured on landing-page with every package sourced from
 # node_modules — 9 packages including react-dom and lucide-react's ~1800 icon entries — the
 # zip is 3.0 MB compressed / 19 MB decompressed. That is the realistic upper end for an app
 # of this shape, and it is an order of magnitude inside both caps.
@@ -46,6 +46,10 @@
 # immediately-run.github.io/immediately-run-sdk. That adds roughly 2-3 MB decompressed
 # (well under 1 MB compressed), excluded from the measurement above. The fetch fails open: no
 # SDK copy, a green run, and a `::warning::` from the build step below.
+#
+# Since CLI 0.27.0, the six platform packages at their pinned versions come from
+# npm registry tarballs. If a download fails, the sandbox fetches the missing
+# bytes at startup and the build step warns for each affected zip.
 #
 # Note it is LARGER than a CDN-sourced bundle, deliberately: the CDN evaluates NODE_ENV and
 # keeps one branch, while a static build cannot know which the runtime will take, so both
@@ -209,8 +213,8 @@ jobs:
 
       # Install this repo's dependencies BEFORE caching (R3-567).
       #
-      # WHY. `cache-zip` resolves the dependency lockset — and, with --bundle-packages,
-      # the module content — from the sandpack dependency CDN. That CDN's npm mirror lags
+      # WHY. `cache-zip` uses the sandpack dependency CDN for the lockset and for
+      # module content outside the npm pins above. That CDN's npm mirror lags
       # a fresh publish by hours, and on 2026-09-08 that kept immediately.run's front door
       # blank long after the bug had been fixed and released: the cached zip, the one
       # artifact that should have covered the outage, was itself built by asking the
@@ -361,6 +365,9 @@ jobs:
             # a green run is not read as "the zip carries the SDK" (R3-1441 review).
             if grep -q 'selfhost: .*fetch failed' "$RUNNER_TEMP/cache-zip.log"; then
               echo "::warning::$ref.zip ships WITHOUT the self-hosted SDK: $(grep -o 'selfhost: .*' "$RUNNER_TEMP/cache-zip.log"). The app boots, but fetches and compiles the SDK live; re-run this workflow once the SDK origin answers."
+            fi
+            if grep -Fq "not carried as npm's own bytes, so fetched at boot:" "$RUNNER_TEMP/cache-zip.log"; then
+              echo "::warning::$ref.zip is missing pinned npm packages. The sandbox will fetch them at startup. See the cache-zip log for affected packages."
             fi
           done
 
