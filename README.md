@@ -139,7 +139,7 @@ entry point, not `main.tsx`.
 src/
   main.tsx              # local vite dev/build entry only — immediately.run IGNORES this
   App.tsx               # ROOT: default export + imports the global CSS
-  index.css             # fonts, design tokens (dark + light), resets
+  index.css             # design tokens (dark + light), resets
   App.css               # layout + component styles
   mdx.d.ts              # type shim so `import X from './x.mdx'` works
   components/           # one default-exported React component per file
