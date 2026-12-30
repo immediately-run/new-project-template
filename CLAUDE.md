@@ -34,7 +34,7 @@ local `vite dev` — the most common silent failure.
    iframe. `document`, `window`, and `fetch` are available. **Web storage is
    not**: `localStorage`, `sessionStorage`, `indexedDB` and the Cache API are
    all unavailable — apps run at an opaque origin (a sandboxed iframe without
-   `allow-same-origin`; `BROWSER_CAPABILITIES_SPEC` §1 in the docs repo), where
+   `allow-same-origin`; [BROWSER_CAPABILITIES_SPEC](https://github.com/immediately-run/specifications/blob/main/content/specs/BROWSER_CAPABILITIES_SPEC.mdx) §1), where
    even *reading* `localStorage` throws `SecurityError`, so a
    `typeof localStorage === 'undefined'` guard does NOT work (the throw is on
    access, not on the value). State goes to the mounts instead:
@@ -173,7 +173,7 @@ different question from where chrome sits at rest.
 
 Your app runs in a **sandboxed iframe with an opaque origin**. The rules below
 follow from that and from the platform capability model
-(`docs/specs/UI_AS_APPS_SPEC.md` §8 in the docs repo). Violations don't just
+([UI_AS_APPS_SPEC](https://github.com/immediately-run/specifications/blob/main/content/specs/UI_AS_APPS_SPEC.mdx) §8). Violations don't just
 break your app — calls fail with typed errors, and trying to work around them
 reads as hostile. (Enforcement is rolling out per the spec's §10 ladder —
 items 4, 6 and 8 describe machinery that is specified but not yet live; write
@@ -221,7 +221,7 @@ platform's editing surface instead of shipping your own `<textarea>` or code
 editor. This is the same instinct as not reimplementing sign-in or PR review:
 there is already a good, forkable, mobile-capable, agent-readable editor — use it.
 (Full rationale and the proposed platform additions are in
-`docs/specs/EDITOR_FIRST_EDITING_SPEC.md`.)
+[EDITOR_FIRST_EDITING_SPEC](https://github.com/immediately-run/specifications/blob/main/content/specs/EDITOR_FIRST_EDITING_SPEC.mdx).)
 
 1. **Edit a file in one of your mounts via the `edit-file` task.** Delegate a
    capability for exactly that one file; the host opens the editor and tears the
@@ -372,4 +372,4 @@ host**: the sandboxed iframe, the SDK channel, the capability gate. Debug there 
 > The platform repo also ships a `window.__irTest` host hook for scripting
 > space/share drills, but that is **host-internal** (dev builds of immediately.run
 > itself) — not something your app uses or should rely on. The full platform-side
-> workflow lives in the docs repo's `tutorials/browser_debugging/`.
+> workflow lives in the [browser debugging tutorial](https://github.com/immediately-run/specifications/tree/main/tutorials/browser_debugging).
